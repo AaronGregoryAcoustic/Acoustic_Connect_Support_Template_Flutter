@@ -1,0 +1,81 @@
+# Uncomment this line to define a global platform for your project
+# platform :ios, '12.0'
+
+# CocoaPods analytics sends network stats synchronously affecting flutter build latency.
+ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+
+project 'Runner', {
+  'Debug' => :debug,
+  'Profile' => :release,
+  'Release' => :release,
+}
+
+def flutter_root
+  generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+  unless File.exist?(generated_xcode_build_settings_path)
+    raise "#{generated_xcode_build_settings_path} must exist. If you're running pod install manually, make sure flutter pub get is executed first"
+  end
+
+  File.foreach(generated_xcode_build_settings_path) do |line|
+    matches = line.match(/FLUTTER_ROOT\=(.*)/)
+    return matches[1].strip if matches
+  end
+  raise "FLUTTER_ROOT not found in #{generated_xcode_build_settings_path}. Try deleting Generated.xcconfig, then run flutter pub get"
+end
+
+require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+
+flutter_ios_podfile_setup
+
+target 'Runner' do
+  use_frameworks!
+
+  flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+  target 'RunnerTests' do
+    inherit! :search_paths
+  end
+end
+
+post_install do |installer|
+  installer.pods_project.targets.each do |target|
+    flutter_additional_ios_build_settings(target)
+  end
+  
+  # Copy Connect configuration to the plugin's resource bundle
+  # Reads from the root ConnectConfig.json to keep iOS and Android consistent
+  puts "Configuring Acoustic Connect for iOS..."
+  
+  require 'json'
+  require 'fileutils'
+  
+  # Paths
+  root_config_path = File.expand_path('../ConnectConfig.json', __dir__)
+  bundle_path = File.expand_path('Pods/Target Support Files/connect_flutter_plugin/AcousticConnectConfig.bundle', __dir__)
+  
+  if File.exist?(root_config_path)
+    # Read ConnectConfig.json
+    config_data = JSON.parse(File.read(root_config_path))
+    connect_config = config_data['Connect']
+    
+    # Create bundle directory
+    FileUtils.mkdir_p(bundle_path) unless Dir.exist?(bundle_path)
+    
+    # Copy the entire ConnectConfig.json as AcousticConnectConfig.json
+    # (This is what the plugin reads at runtime for all settings)
+    acoustic_config_path = File.join(bundle_path, 'AcousticConnectConfig.json')
+    File.write(acoustic_config_path, JSON.pretty_generate(config_data))
+    puts "  ✓ Created AcousticConnectConfig.json from ConnectConfig.json"
+    
+    # Also copy any files from ios/ConnectConfig if they exist (for overrides)
+    config_override_dir = File.expand_path('ConnectConfig', __dir__)
+    if Dir.exist?(config_override_dir)
+      Dir.glob("#{config_override_dir}/*").each do |file|
+        FileUtils.cp(file, bundle_path)
+        puts "  ✓ Copied #{File.basename(file)} from ios/ConnectConfig/"
+      end
+    end
+  else
+    puts "  ⚠️  Warning: ConnectConfig.json not found at #{root_config_path}"
+    puts "  The app will use default SDK configuration"
+  end
+end
